@@ -201,6 +201,14 @@ Output pure JSON matching this exact structure:
         ? requestedCarrier
         : (resultJson.carrier || detectedCarrierFallback).toUpperCase().trim();
 
+    // ไม่เดาสายเรือเอง: ถ้าระบุไม่ได้ ห้ามบันทึกทับเรทของสายเรืออื่น (เช่น COSCO) โดยไม่ตั้งใจ
+    if (!carrier) {
+      return NextResponse.json(
+        { error: 'ไม่สามารถระบุชื่อสายเรือจากไฟล์นี้ กรุณาเลือกสายเรือแล้วอัปโหลดใหม่' },
+        { status: 422 }
+      );
+    }
+
     const now = new Date();
     const defaultValidFrom = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1)).toISOString().split('T')[0];
     const defaultValidTo = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0)).toISOString().split('T')[0];
@@ -336,5 +344,5 @@ function detectCarrierFromFilename(filename: string): string {
     'MARINUS', 'MULTIBOX', 'NAMSUNG', 'SEA LOG', 'SEA STAR', 'SIAM LINER'
   ];
   const found = known.find((k) => upper.includes(k.replace(/\s+/g, '')) || upper.includes(k));
-  return found || 'COSCO';
+  return found || '';
 }

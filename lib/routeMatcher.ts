@@ -85,6 +85,8 @@ export function isPodMatch(routePod: string, query: string): boolean {
 
   const qClean = query.toLowerCase().trim();
   const rClean = routePod.toLowerCase().trim();
+  // ค่าว่างหลัง trim ต้องไม่แมตช์ทุกท่าเรือ (includes('') เป็น true เสมอ)
+  if (!qClean || !rClean) return false;
 
   // ชั้นที่ 1: เทียบคำตรงตัวหรือคำย่อย (Direct substring match)
   if (rClean.includes(qClean) || qClean.includes(rClean)) {

@@ -129,18 +129,21 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ขั้นที่ 4: Scoped Overwrite — ลบเรทเก่าเฉพาะท่าเรือในชุดนี้
+    // ขั้นที่ 4: จดรหัสเรทเดิมของท่าเรือในชุดนี้ไว้ก่อน (ยังไม่ลบ)
+    // ลบเรทเดิมหลังจาก Insert เรทใหม่สำเร็จแล้วเท่านั้น ถ้า Insert ล้มเหลวเรทเดิมยังอยู่ครบ
+    let oldRateIds: unknown[] = [];
     if (uniquePods.length > 0) {
-      const { error: delErr } = await supabase
+      const { data: oldRows, error: oldErr } = await supabase
         .from('freight_rates')
-        .delete()
+        .select('id')
         .eq('carrier_id', carrierId)
         .in('pod', uniquePods);
 
-      if (delErr) {
-        console.error('Error clearing old rates for target ports:', delErr);
-        return NextResponse.json({ error: `ไม่สามารถปรับปรุงเรทเดิม: ${delErr.message}` }, { status: 500 });
+      if (oldErr) {
+        console.error('Error reading old rates for target ports:', oldErr);
+        return NextResponse.json({ error: `ไม่สามารถอ่านเรทเดิม: ${oldErr.message}` }, { status: 500 });
       }
+      oldRateIds = (oldRows || []).map((row) => row.id);
     }
 
     // ขั้นที่ 5: คำนวณวันที่มีผล
@@ -185,7 +188,15 @@ export async function POST(req: NextRequest) {
       };
     });
 
-    let totalInserted = 0;
+    // ยกเลิกแถวใหม่ที่ Insert ไปแล้ว เพื่อให้สถานะกลับเป็นเหมือนเดิมเมื่อขั้นตอนหลังล้มเหลว
+    const rollbackInserted = async (ids: unknown[]) => {
+      for (let i = 0; i < ids.length; i += 100) {
+        const { error } = await supabase.from('freight_rates').delete().in('id', ids.slice(i, i + 100));
+        if (error) console.error('Rollback of inserted rates failed:', error);
+      }
+    };
+
+    const newRateIds: unknown[] = [];
     for (let i = 0; i < ratesPayload.length; i += 100) {
       const chunk = ratesPayload.slice(i, i + 100);
       const { data: inserted, error: insErr } = await supabase
@@ -195,9 +206,25 @@ export async function POST(req: NextRequest) {
 
       if (insErr) {
         console.error('Error inserting rates chunk:', insErr);
+        await rollbackInserted(newRateIds);
         return NextResponse.json({ error: `เกิดข้อผิดพลาดในการบันทึกเรท: ${insErr.message}` }, { status: 500 });
       }
-      totalInserted += (inserted?.length || 0);
+      (inserted || []).forEach((row) => newRateIds.push(row.id));
+    }
+    const totalInserted = newRateIds.length;
+
+    // ลบเรทเดิมหลัง Insert ครบแล้วเท่านั้น (ถ้าลบไม่สำเร็จ ย้อนแถวใหม่ออก จะได้ไม่มีข้อมูลซ้ำ)
+    for (let i = 0; i < oldRateIds.length; i += 100) {
+      const { error: delErr } = await supabase
+        .from('freight_rates')
+        .delete()
+        .in('id', oldRateIds.slice(i, i + 100));
+
+      if (delErr) {
+        console.error('Error removing old rates:', delErr);
+        await rollbackInserted(newRateIds);
+        return NextResponse.json({ error: `ไม่สามารถลบเรทเดิม: ${delErr.message}` }, { status: 500 });
+      }
     }
 
     // ขั้นที่ 7: อัปเดตไฟล์สำรอง Local JSON

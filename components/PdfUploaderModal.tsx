@@ -126,7 +126,10 @@ export const PdfUploaderModal: React.FC<PdfUploaderModalProps> = ({
         throw new Error(data.error || `Server returned status ${res.status}`);
       }
 
-      const carrier = data.carrier || (selectedCarrier !== 'AUTO' ? selectedCarrier : 'COSCO');
+      const carrier = data.carrier || (selectedCarrier !== 'AUTO' ? selectedCarrier : '');
+      if (!carrier) {
+        throw new Error('ไม่สามารถระบุชื่อสายเรือ กรุณาเลือกสายเรือแล้วอัปโหลดใหม่');
+      }
       setDetectedCarrier(carrier);
 
       // ตั้งค่าวันที่มีผลเริ่มต้นจากที่ AI อ่านได้ (ถ้าไม่มีให้ใช้วันที่ 1 ถึงวันสุดท้ายของเดือนปัจจุบัน)
@@ -195,7 +198,8 @@ export const PdfUploaderModal: React.FC<PdfUploaderModalProps> = ({
   const handleConfirm = async () => {
     if (extractedRoutes.length === 0 || isSaving) return;
 
-    const carrier = detectedCarrier || selectedCarrier || 'COSCO';
+    const carrier = detectedCarrier || (selectedCarrier !== 'AUTO' ? selectedCarrier : '');
+    if (!carrier) return;
     // แปลงข้อความเงื่อนไขพิเศษแบบหลายบรรทัดเป็น Array โดยตัดสัญลักษณ์ bullet หน้าบรรทัดออก
     const specialRulesArray = specialRulesText
       .split('\n')

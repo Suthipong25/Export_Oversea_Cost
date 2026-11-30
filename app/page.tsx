@@ -124,11 +124,13 @@ export default function Home() {
             ports ( country, region )
           `)
           .eq('is_active', true)
+          .order('id', { ascending: true })
           .range(from, from + step - 1);
 
+        // ถ้าดึงไม่ครบ ห้ามแทนที่ข้อมูลบนหน้าจอด้วยชุดที่ไม่สมบูรณ์ ให้คงข้อมูลเดิมไว้
         if (error) {
-          console.warn('Supabase fetch error:', error);
-          break;
+          console.warn('Supabase fetch error (keeping current rates):', error);
+          return;
         }
         if (!data || data.length === 0) break;
         allRows = allRows.concat(data as unknown as SupabaseFreightRow[]);
@@ -329,7 +331,9 @@ export default function Home() {
     remarksSummary: string,
     validityDates?: { validFrom: string; validTo: string }
   ) => {
-    // 1. Optimistic Update บนหน้าจอทันที
+    // 1. Optimistic Update บนหน้าจอทันที (เก็บสถานะเดิมไว้เผื่อบันทึก Cloud ไม่สำเร็จ)
+    const prevRates = rates;
+    const prevKnowledgeBase = knowledgeBase;
     const targetPodSet = new Set(newRoutes.map((r) => (r.pod || '').trim().toLowerCase()));
     setRates((prev) => {
       const remaining = prev.filter(
@@ -380,11 +384,16 @@ export default function Home() {
         showToast(`🎉 บันทึกลง Supabase Cloud สำเร็จ: ${carrier} (${data.count} เส้นทาง)`);
         fetchLiveRates();
       } else {
-        showToast(`⚠️ บันทึกไม่สำเร็จ: ${data.error || 'โปรดตรวจสอบสิทธิ์'}`);
+        // ไม่สำเร็จ = ไม่ได้บันทึกจริง ย้อนหน้าจอกลับไปสถานะเดิม ไม่แสดงข้อมูลที่ยังไม่ถูกบันทึกเป็นข้อมูลจริง
+        setRates(prevRates);
+        setKnowledgeBase(prevKnowledgeBase);
+        showToast(`⚠️ บันทึกไม่สำเร็จ (ยกเลิกการแสดงผลของ ${carrier} แล้ว): ${data.error || 'โปรดตรวจสอบสิทธิ์'}`);
       }
     } catch (err) {
       console.error('Failed to sync rates:', err);
-      showToast('⚠️ การเชื่อมต่อ Cloud ขัดข้อง แต่ใช้งานในหน้านี้ได้ปกติ');
+      setRates(prevRates);
+      setKnowledgeBase(prevKnowledgeBase);
+      showToast(`⚠️ เชื่อมต่อ Cloud ไม่ได้ ยังไม่ได้บันทึก ${carrier} (ยกเลิกการแสดงผลแล้ว) กรุณาลองใหม่`);
     }
   };
 
