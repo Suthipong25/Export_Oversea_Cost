@@ -21,6 +21,23 @@ export interface RouteSyncInput {
   carrier?: string;
 }
 
+const BATCH_SIZE = 100;
+
+/** รอบราคา: วันที่มีผล 1-15 = 1H, 16 เป็นต้นไป = 2H (ตามวันที่ของ valid_from) */
+function periodCycleFor(validFrom: string): '1H' | '2H' {
+  const day = Number(validFrom.slice(8, 10));
+  return day >= 16 ? '2H' : '1H';
+}
+
+/** แบ่งรายการเป็นชุดละ BATCH_SIZE สำหรับ insert/update/delete ผ่าน Supabase */
+function chunk<T>(items: T[]): T[][] {
+  const batches: T[][] = [];
+  for (let i = 0; i < items.length; i += BATCH_SIZE) {
+    batches.push(items.slice(i, i + BATCH_SIZE));
+  }
+  return batches;
+}
+
 /**
  * API Endpoint: POST /api/sync-carrier-rates
  * หน้าที่: บันทึกและอัปเดตเรทค่าระวางเรือลงฐานข้อมูลแบบ Hybrid Dual-Sync 3 ชั้นพร้อมกัน
@@ -129,14 +146,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ขั้นที่ 4: จดรหัสเรทเดิมของท่าเรือในชุดนี้ไว้ก่อน (ยังไม่ลบ)
-    // ลบเรทเดิมหลังจาก Insert เรทใหม่สำเร็จแล้วเท่านั้น ถ้า Insert ล้มเหลวเรทเดิมยังอยู่ครบ
+    // ขั้นที่ 4: จดรหัสเรทที่ยัง active ของท่าเรือในชุดนี้ไว้ก่อน
+    // จะถูกปิดหลัง Insert เรทใหม่สำเร็จเท่านั้น (เฉพาะ active เพื่อไม่ให้ประวัติเก่าถูกเปิดกลับตอน rollback)
     let oldRateIds: unknown[] = [];
     if (uniquePods.length > 0) {
       const { data: oldRows, error: oldErr } = await supabase
         .from('freight_rates')
         .select('id')
         .eq('carrier_id', carrierId)
+        .eq('is_active', true)
         .in('pod', uniquePods);
 
       if (oldErr) {
@@ -182,7 +200,7 @@ export async function POST(req: NextRequest) {
         frequency: r.schedule || '',
         valid_from: vf,
         valid_to: r.validTo || effectiveValidTo,
-        period_cycle: vf >= '2026-11-15' ? '2H' : '1H',
+        period_cycle: periodCycleFor(vf),
         is_active: true,
         remarks: r.notes || remarksSummary || ''
       };
@@ -190,18 +208,17 @@ export async function POST(req: NextRequest) {
 
     // ยกเลิกแถวใหม่ที่ Insert ไปแล้ว เพื่อให้สถานะกลับเป็นเหมือนเดิมเมื่อขั้นตอนหลังล้มเหลว
     const rollbackInserted = async (ids: unknown[]) => {
-      for (let i = 0; i < ids.length; i += 100) {
-        const { error } = await supabase.from('freight_rates').delete().in('id', ids.slice(i, i + 100));
+      for (const batch of chunk(ids)) {
+        const { error } = await supabase.from('freight_rates').delete().in('id', batch);
         if (error) console.error('Rollback of inserted rates failed:', error);
       }
     };
 
     const newRateIds: unknown[] = [];
-    for (let i = 0; i < ratesPayload.length; i += 100) {
-      const chunk = ratesPayload.slice(i, i + 100);
+    for (const batch of chunk(ratesPayload)) {
       const { data: inserted, error: insErr } = await supabase
         .from('freight_rates')
-        .insert(chunk)
+        .insert(batch)
         .select('id');
 
       if (insErr) {
@@ -217,21 +234,17 @@ export async function POST(req: NextRequest) {
     // ถ้าปิดไม่สำเร็จ เปิดแถวเดิมที่ปิดไปแล้วกลับ และย้อนแถวใหม่ออก
     const deactivatedIds: unknown[] = [];
     const rollbackDeactivation = async () => {
-      for (let i = 0; i < deactivatedIds.length; i += 100) {
-        const { error } = await supabase
-          .from('freight_rates')
-          .update({ is_active: true })
-          .in('id', deactivatedIds.slice(i, i + 100));
+      for (const batch of chunk(deactivatedIds)) {
+        const { error } = await supabase.from('freight_rates').update({ is_active: true }).in('id', batch);
         if (error) console.error('Reactivation of old rates failed:', error);
       }
     };
 
-    for (let i = 0; i < oldRateIds.length; i += 100) {
-      const chunkIds = oldRateIds.slice(i, i + 100);
+    for (const batch of chunk(oldRateIds)) {
       const { error: deactErr } = await supabase
         .from('freight_rates')
         .update({ is_active: false })
-        .in('id', chunkIds);
+        .in('id', batch);
 
       if (deactErr) {
         console.error('Error deactivating old rates:', deactErr);
@@ -239,7 +252,7 @@ export async function POST(req: NextRequest) {
         await rollbackInserted(newRateIds);
         return NextResponse.json({ error: `ไม่สามารถปิดการใช้งานเรทเดิม: ${deactErr.message}` }, { status: 500 });
       }
-      deactivatedIds.push(...chunkIds);
+      deactivatedIds.push(...batch);
     }
 
     // ขั้นที่ 7: อัปเดตไฟล์สำรอง Local JSON
@@ -302,8 +315,9 @@ export async function POST(req: NextRequest) {
         }
 
         if (uniquePods.length > 0 && localCid) {
+          // ปิดการใช้งานเรทเดิมแทนการลบ ให้สอดคล้องกับฐานข้อมูลหลักที่เก็บประวัติไว้
           await pool.query(
-            'DELETE FROM freight_rates WHERE carrier_id = $1 AND pod = ANY($2::text[])',
+            'UPDATE freight_rates SET is_active = FALSE WHERE carrier_id = $1 AND pod = ANY($2::text[]) AND is_active = TRUE',
             [localCid, uniquePods]
           );
         }
