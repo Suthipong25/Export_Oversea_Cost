@@ -213,18 +213,33 @@ export async function POST(req: NextRequest) {
     }
     const totalInserted = newRateIds.length;
 
-    // ลบเรทเดิมหลัง Insert ครบแล้วเท่านั้น (ถ้าลบไม่สำเร็จ ย้อนแถวใหม่ออก จะได้ไม่มีข้อมูลซ้ำ)
-    for (let i = 0; i < oldRateIds.length; i += 100) {
-      const { error: delErr } = await supabase
-        .from('freight_rates')
-        .delete()
-        .in('id', oldRateIds.slice(i, i + 100));
-
-      if (delErr) {
-        console.error('Error removing old rates:', delErr);
-        await rollbackInserted(newRateIds);
-        return NextResponse.json({ error: `ไม่สามารถลบเรทเดิม: ${delErr.message}` }, { status: 500 });
+    // ปิดการใช้งานเรทเดิมหลัง Insert ครบแล้วเท่านั้น (เก็บไว้เป็นประวัติ ไม่ลบทิ้ง)
+    // ถ้าปิดไม่สำเร็จ เปิดแถวเดิมที่ปิดไปแล้วกลับ และย้อนแถวใหม่ออก
+    const deactivatedIds: unknown[] = [];
+    const rollbackDeactivation = async () => {
+      for (let i = 0; i < deactivatedIds.length; i += 100) {
+        const { error } = await supabase
+          .from('freight_rates')
+          .update({ is_active: true })
+          .in('id', deactivatedIds.slice(i, i + 100));
+        if (error) console.error('Reactivation of old rates failed:', error);
       }
+    };
+
+    for (let i = 0; i < oldRateIds.length; i += 100) {
+      const chunkIds = oldRateIds.slice(i, i + 100);
+      const { error: deactErr } = await supabase
+        .from('freight_rates')
+        .update({ is_active: false })
+        .in('id', chunkIds);
+
+      if (deactErr) {
+        console.error('Error deactivating old rates:', deactErr);
+        await rollbackDeactivation();
+        await rollbackInserted(newRateIds);
+        return NextResponse.json({ error: `ไม่สามารถปิดการใช้งานเรทเดิม: ${deactErr.message}` }, { status: 500 });
+      }
+      deactivatedIds.push(...chunkIds);
     }
 
     // ขั้นที่ 7: อัปเดตไฟล์สำรอง Local JSON
