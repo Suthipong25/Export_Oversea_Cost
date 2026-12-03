@@ -3,6 +3,14 @@ import { createClient } from '@supabase/supabase-js';
 import { Pool } from 'pg';
 import fs from 'fs';
 import path from 'path';
+import { createHash, timingSafeEqual } from 'crypto';
+
+// เทียบ token แบบ constant-time (hash ก่อนเพื่อให้ความยาวเท่ากันเสมอ)
+function tokenMatches(input: string, secret: string): boolean {
+  const a = createHash('sha256').update(input).digest();
+  const b = createHash('sha256').update(secret).digest();
+  return timingSafeEqual(a, b);
+}
 
 export interface RouteSyncInput {
   pol?: string;
@@ -48,10 +56,19 @@ function chunk<T>(items: T[]): T[][] {
 export async function POST(req: NextRequest) {
   try {
     // ขั้นที่ 1: ตรวจสอบสิทธิ์การเข้าถึง (Authentication Guard)
-    const adminSecret = process.env.ADMIN_SYNC_SECRET || 'export_oversea_secure_admin_2026';
-    const clientToken = req.headers.get('x-admin-token') || req.headers.get('authorization')?.replace('Bearer ', '');
+    // ไม่มีค่า fallback: ถ้าไม่ได้ตั้ง ADMIN_SYNC_SECRET จะปฏิเสธทุกคำขอเขียน (fail-closed)
+    const adminSecret = (process.env.ADMIN_SYNC_SECRET || '').trim();
+    if (!adminSecret) {
+      return NextResponse.json(
+        { error: 'ยังไม่ได้ตั้งค่า ADMIN_SYNC_SECRET บนเซิร์ฟเวอร์ จึงยังบันทึกข้อมูลไม่ได้' },
+        { status: 503 }
+      );
+    }
+    const clientToken = (
+      req.headers.get('x-admin-token') || req.headers.get('authorization')?.replace('Bearer ', '') || ''
+    ).trim();
 
-    if (clientToken !== adminSecret) {
+    if (!clientToken || !tokenMatches(clientToken, adminSecret)) {
       return NextResponse.json(
         { error: 'Unauthorized: ไม่ได้รับอนุญาตให้แก้ไขฐานข้อมูล โปรดระบุ Admin Token' },
         { status: 401 }

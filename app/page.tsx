@@ -362,7 +362,19 @@ export default function Home() {
 
     // 2. Persistent Sync ไปยัง Cloud API
     try {
-      const adminToken = process.env.NEXT_PUBLIC_ADMIN_SYNC_TOKEN || 'export_oversea_secure_admin_2026';
+      // token ไม่ฝังในโค้ด: ให้ admin กรอกเอง และเก็บไว้เฉพาะในแท็บนี้ (sessionStorage)
+      const TOKEN_KEY = 'export_admin_sync_token';
+      let adminToken = sessionStorage.getItem(TOKEN_KEY) || '';
+      if (!adminToken) {
+        adminToken = (window.prompt('กรอก Admin Token เพื่อบันทึกเรตลง Cloud') || '').trim();
+        if (!adminToken) {
+          setRates(prevRates);
+          setKnowledgeBase(prevKnowledgeBase);
+          showToast(`⚠️ ยกเลิกการบันทึก ${carrier}: ไม่ได้กรอก Admin Token`);
+          return;
+        }
+        sessionStorage.setItem(TOKEN_KEY, adminToken);
+      }
       const res = await fetch('/api/sync-carrier-rates', {
         method: 'POST',
         headers: {
@@ -379,6 +391,7 @@ export default function Home() {
         }),
       });
 
+      if (res.status === 401) sessionStorage.removeItem(TOKEN_KEY); // token ผิด ให้กรอกใหม่รอบหน้า
       const data = await res.json();
       if (res.ok && data.success) {
         showToast(`🎉 บันทึกลง Supabase Cloud สำเร็จ: ${carrier} (${data.count} เส้นทาง)`);
