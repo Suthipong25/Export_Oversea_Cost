@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getStorageAdmin, isValidUploadPath, MAX_PDF_BYTES, PDF_BUCKET } from '@/lib/pdfStorage';
+import { getStorageAdmin, isValidUploadPath, MAX_PDF_BYTES, PDF_BUCKET } from '../../../lib/pdfStorage';
 
 export interface ExtractedRoute {
   pol: string;

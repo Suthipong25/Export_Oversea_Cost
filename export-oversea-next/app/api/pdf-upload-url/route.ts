@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
-import { ensurePdfBucket, getStorageAdmin, MAX_PDF_BYTES, PDF_BUCKET, PDF_UPLOAD_PREFIX } from '@/lib/pdfStorage';
+import { ensurePdfBucket, getStorageAdmin, MAX_PDF_BYTES, PDF_BUCKET, PDF_UPLOAD_PREFIX } from '../../../lib/pdfStorage';
 
 /**
  * API Endpoint: POST /api/pdf-upload-url
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
       throw new Error(`ออก URL สำหรับอัปโหลดไม่สำเร็จ: ${error?.message || 'unknown error'}`);
     }
 
-    return NextResponse.json({ bucket: PDF_BUCKET, path: data.path, token: data.token });
+    return NextResponse.json({ path: data.path, signedUrl: data.signedUrl });
   } catch (error: unknown) {
     console.error('Error creating PDF upload URL:', error);
     const message = error instanceof Error ? error.message : 'Failed to create upload URL';

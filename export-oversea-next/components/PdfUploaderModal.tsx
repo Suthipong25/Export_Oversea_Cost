@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import { X, Upload, CheckCircle2, AlertCircle, FileText, Clock, Scale, ShieldCheck, ListPlus } from 'lucide-react';
 import { FreightRate, CarrierKnowledge } from '../types';
 import { getDefaultLocalCharges } from '../lib/costCalculator';
-import { supabase } from '../lib/supabase';
 
 interface ApiRouteItem {
   pod?: string;
@@ -127,21 +126,25 @@ export const PdfUploaderModal: React.FC<PdfUploaderModalProps> = ({
         body: JSON.stringify({ fileName: file.name, size: file.size })
       });
       const urlBody = await urlRes.text();
-      let upload: { bucket?: string; path?: string; token?: string; error?: string } = {};
+      let upload: { path?: string; signedUrl?: string; error?: string } = {};
       try {
         upload = urlBody ? JSON.parse(urlBody) : {};
       } catch {
         throw new Error(`ขอ URL อัปโหลดไม่สำเร็จ (status ${urlRes.status}): ${urlBody.slice(0, 120)}`);
       }
-      if (!urlRes.ok || !upload.bucket || !upload.path || !upload.token) {
+      if (!urlRes.ok || !upload.path || !upload.signedUrl) {
         throw new Error(upload.error || `ขอ URL อัปโหลดไม่สำเร็จ (status ${urlRes.status})`);
       }
 
-      const { error: uploadError } = await supabase.storage
-        .from(upload.bucket)
-        .uploadToSignedUrl(upload.path, upload.token, file, { contentType: 'application/pdf' });
-      if (uploadError) {
-        throw new Error(`อัปโหลดไฟล์ขึ้น Storage ไม่สำเร็จ: ${uploadError.message}`);
+      // PUT ไฟล์ไปที่ signed URL ตรงๆ (ไม่ต้องใช้ Supabase client/anon key ฝั่ง browser)
+      const putRes = await fetch(upload.signedUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/pdf' },
+        body: file
+      });
+      if (!putRes.ok) {
+        const putBody = await putRes.text().catch(() => '');
+        throw new Error(`อัปโหลดไฟล์ขึ้น Storage ไม่สำเร็จ (status ${putRes.status}): ${putBody.slice(0, 120)}`);
       }
 
       // 2) ให้ server ดึงไฟล์จาก Storage ไปให้ AI อ่าน (server ลบไฟล์ทิ้งเองหลังประมวลผล)
