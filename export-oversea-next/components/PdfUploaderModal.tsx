@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { X, Upload, CheckCircle2, AlertCircle, FileText, Clock, Scale, ShieldCheck, ListPlus } from 'lucide-react';
 import { FreightRate, CarrierKnowledge } from '../types';
 import { getDefaultLocalCharges } from '../lib/costCalculator';
+import { supabase } from '../lib/supabase';
 
 interface ApiRouteItem {
   pod?: string;
@@ -111,16 +112,60 @@ export const PdfUploaderModal: React.FC<PdfUploaderModalProps> = ({
     setErrorMsg('');
 
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('carrier', selectedCarrier);
+      // ต้องตรงกับ MAX_PDF_BYTES ใน lib/pdfStorage.ts (เพดาน inlineData ของ Gemini)
+      const MAX_PDF_BYTES = 14 * 1024 * 1024;
+      if (file.size > MAX_PDF_BYTES) {
+        throw new Error(
+          `ไฟล์ใหญ่เกินไป (${(file.size / 1024 / 1024).toFixed(1)} MB) รองรับสูงสุด 14 MB — กรุณาบีบอัด PDF หรือแยกเฉพาะหน้าที่เป็นตารางราคา`
+        );
+      }
 
+      // 1) ขอ signed upload URL แล้วอัปโหลดไฟล์ขึ้น Supabase Storage โดยตรง (ไม่ผ่าน Vercel function)
+      const urlRes = await fetch('/api/pdf-upload-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileName: file.name, size: file.size })
+      });
+      const urlBody = await urlRes.text();
+      let upload: { bucket?: string; path?: string; token?: string; error?: string } = {};
+      try {
+        upload = urlBody ? JSON.parse(urlBody) : {};
+      } catch {
+        throw new Error(`ขอ URL อัปโหลดไม่สำเร็จ (status ${urlRes.status}): ${urlBody.slice(0, 120)}`);
+      }
+      if (!urlRes.ok || !upload.bucket || !upload.path || !upload.token) {
+        throw new Error(upload.error || `ขอ URL อัปโหลดไม่สำเร็จ (status ${urlRes.status})`);
+      }
+
+      const { error: uploadError } = await supabase.storage
+        .from(upload.bucket)
+        .uploadToSignedUrl(upload.path, upload.token, file, { contentType: 'application/pdf' });
+      if (uploadError) {
+        throw new Error(`อัปโหลดไฟล์ขึ้น Storage ไม่สำเร็จ: ${uploadError.message}`);
+      }
+
+      // 2) ให้ server ดึงไฟล์จาก Storage ไปให้ AI อ่าน (server ลบไฟล์ทิ้งเองหลังประมวลผล)
       const res = await fetch('/api/parse-pdf', {
         method: 'POST',
-        body: formData
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storagePath: upload.path, fileName: file.name, carrier: selectedCarrier })
       });
 
-      const data = await res.json();
+      // server/platform อาจตอบเป็นข้อความธรรมดา (เช่น 413, 504) จึงต้องอ่านเป็น text ก่อนแล้วค่อย parse
+      const rawBody = await res.text();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- รูปร่างผลลัพธ์จาก Gemini ใช้ต่อด้านล่างแบบไดนามิก
+      let data: { error?: string; [key: string]: any } = {};
+      try {
+        data = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        if (res.status === 413) {
+          throw new Error('ไฟล์ใหญ่เกินกว่าที่เซิร์ฟเวอร์รับได้ (413) — กรุณาบีบอัด PDF ให้เล็กลง');
+        }
+        if (res.status === 504) {
+          throw new Error('เซิร์ฟเวอร์ประมวลผลนานเกินเวลา (504) — ลองใหม่ หรือแยก PDF เป็นไฟล์เล็กลง');
+        }
+        throw new Error(`เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ (status ${res.status}): ${rawBody.slice(0, 120)}`);
+      }
 
       if (!res.ok || data.error) {
         throw new Error(data.error || `Server returned status ${res.status}`);
