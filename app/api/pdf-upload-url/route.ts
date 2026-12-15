@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
-import { ensurePdfBucket, getStorageAdmin, MAX_PDF_BYTES, PDF_BUCKET, PDF_UPLOAD_PREFIX } from '../../../lib/pdfStorage';
+import { ensurePdfBucket, getSupabaseAdmin, MAX_PDF_BYTES, PDF_BUCKET, PDF_UPLOAD_PREFIX } from '../../../lib/pdfStorage';
 
 /**
  * API Endpoint: POST /api/pdf-upload-url
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
 
     await ensurePdfBucket();
     const path = `${PDF_UPLOAD_PREFIX}${randomUUID()}.pdf`;
-    const { data, error } = await getStorageAdmin().storage.from(PDF_BUCKET).createSignedUploadUrl(path);
+    const { data, error } = await getSupabaseAdmin().storage.from(PDF_BUCKET).createSignedUploadUrl(path);
     if (error || !data) {
       throw new Error(`ออก URL สำหรับอัปโหลดไม่สำเร็จ: ${error?.message || 'unknown error'}`);
     }

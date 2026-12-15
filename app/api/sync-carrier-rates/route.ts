@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { Pool } from 'pg';
-import fs from 'fs';
-import path from 'path';
 import { createHash, timingSafeEqual } from 'crypto';
+import { getSupabaseAdmin } from '../../../lib/pdfStorage';
 
 // เทียบ token แบบ constant-time (hash ก่อนเพื่อให้ความยาวเท่ากันเสมอ)
 function tokenMatches(input: string, secret: string): boolean {
@@ -48,10 +45,7 @@ function chunk<T>(items: T[]): T[][] {
 
 /**
  * API Endpoint: POST /api/sync-carrier-rates
- * หน้าที่: บันทึกและอัปเดตเรทค่าระวางเรือลงฐานข้อมูลแบบ Hybrid Dual-Sync 3 ชั้นพร้อมกัน
- *   1) Supabase Cloud PostgreSQL (ฐานข้อมูลหลัก + Real-time WebSocket)
- *   2) Local JSON Backup (data/all_rates_database.json สำหรับ Offline Cache)
- *   3) Local PostgreSQL เครื่องอื่นในวง LAN (ทำงานเมื่อตั้งค่า LOCAL_POSTGRES_URL)
+ * หน้าที่: บันทึกและอัปเดตเรทค่าระวางเรือลง Supabase Cloud PostgreSQL (Single Source of Truth)
  */
 export async function POST(req: NextRequest) {
   try {
@@ -87,17 +81,7 @@ export async function POST(req: NextRequest) {
 
     const typedRoutes = routes as RouteSyncInput[];
 
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://lktglsxmulicoivjjfxf.supabase.co';
-    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-
-    if (!supabaseKey) {
-      return NextResponse.json(
-        { error: 'ไม่พบ Supabase API Key ในระบบ' },
-        { status: 500 }
-      );
-    }
-
-    const supabase = createClient(supabaseUrl, supabaseKey);
+    const supabase = getSupabaseAdmin();
 
     // ขั้นที่ 2: ค้นหาหรือลงทะเบียนสายเรือ (carriers)
     const { data: carriers, error: cFetchErr } = await supabase
@@ -270,94 +254,6 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `ไม่สามารถปิดการใช้งานเรทเดิม: ${deactErr.message}` }, { status: 500 });
       }
       deactivatedIds.push(...batch);
-    }
-
-    // ขั้นที่ 7: อัปเดตไฟล์สำรอง Local JSON
-    try {
-      const localFilePath = path.join(process.cwd(), 'data', 'all_rates_database.json');
-      if (fs.existsSync(localFilePath)) {
-        const content = fs.readFileSync(localFilePath, 'utf8');
-        const localDb = JSON.parse(content);
-
-        const targetPodSet = new Set(uniquePods.map(p => p.toLowerCase()));
-        const otherRates = (localDb.rates || []).filter(
-          (r: RouteSyncInput) => !(r.carrier === carrier && targetPodSet.has((r.pod || '').trim().toLowerCase()))
-        );
-        localDb.rates = [...typedRoutes, ...otherRates];
-
-        if (!localDb.carrierKnowledgeBase) localDb.carrierKnowledgeBase = {};
-        if (knowledge) {
-          localDb.carrierKnowledgeBase[carrier] = {
-            ...(localDb.carrierKnowledgeBase[carrier] || {}),
-            fullName: knowledge.fullName || carrier,
-            freeTime: knowledge.freeTime || '14 Days Combined',
-            weightLimit: knowledge.weightLimit || 'ตามพิกัดตู้มาตรฐาน ISO',
-            manifest: knowledge.manifest || 'ตามระเบียบศุลกากรปลายทาง',
-            specialRules: [
-              ...(knowledge.specialRules || []),
-              ...(remarksSummary ? [`สรุปเงื่อนไข: ${remarksSummary}`] : [])
-            ]
-          };
-        }
-
-        const portSet = new Set(localDb.ports || []);
-        uniquePods.forEach(pod => portSet.add(pod));
-        localDb.ports = Array.from(portSet).sort();
-        localDb.totalRates = localDb.rates.length;
-        localDb.totalPorts = localDb.ports.length;
-        localDb.lastUpdated = new Date().toISOString();
-
-        fs.writeFileSync(localFilePath, JSON.stringify(localDb, null, 2), 'utf8');
-      }
-    } catch (fsErr) {
-      console.warn('Local JSON sync skipped or non-fatal:', fsErr);
-    }
-
-    // ขั้นที่ 8: Dual-Write ไปยัง Local PostgreSQL เครื่องอื่นในวง LAN
-    if (process.env.LOCAL_POSTGRES_URL) {
-      try {
-        const pool = new Pool({
-          connectionString: process.env.LOCAL_POSTGRES_URL,
-          connectionTimeoutMillis: 3000
-        });
-
-        const cRes = await pool.query('SELECT id FROM carriers WHERE code = $1', [carrier]);
-        let localCid = cRes.rows[0]?.id;
-        if (!localCid) {
-          const newC = await pool.query(
-            'INSERT INTO carriers (code, name, is_active) VALUES ($1, $2, TRUE) RETURNING id',
-            [carrier, knowledge?.fullName || carrier]
-          );
-          localCid = newC.rows[0]?.id;
-        }
-
-        if (uniquePods.length > 0 && localCid) {
-          // ปิดการใช้งานเรทเดิมแทนการลบ ให้สอดคล้องกับฐานข้อมูลหลักที่เก็บประวัติไว้
-          await pool.query(
-            'UPDATE freight_rates SET is_active = FALSE WHERE carrier_id = $1 AND pod = ANY($2::text[]) AND is_active = TRUE',
-            [localCid, uniquePods]
-          );
-        }
-
-        for (const r of ratesPayload) {
-          await pool.query(`
-            INSERT INTO freight_rates (
-              carrier_id, pol, pod, rate_20gp, rate_40gp, rate_40hq, currency,
-              service_name, routing_type, transit_time, frequency, valid_from, valid_to, is_active, remarks
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-          `, [
-            localCid, r.pol, r.pod, r.rate_20gp, r.rate_40gp, r.rate_40hq,
-            r.currency, r.service_name, r.routing_type, r.transit_time, r.frequency,
-            r.valid_from, r.valid_to, r.is_active, r.remarks
-          ]);
-        }
-
-        await pool.end();
-        console.log(`✅ Successfully synced ${ratesPayload.length} rates to local PostgreSQL machine!`);
-      } catch (localPgErr: unknown) {
-        const msg = localPgErr instanceof Error ? localPgErr.message : String(localPgErr);
-        console.warn('Local PostgreSQL sync notice (non-fatal):', msg);
-      }
     }
 
     return NextResponse.json({

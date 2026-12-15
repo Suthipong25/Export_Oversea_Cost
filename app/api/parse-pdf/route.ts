@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getStorageAdmin, isValidUploadPath, MAX_PDF_BYTES, PDF_BUCKET } from '../../../lib/pdfStorage';
+import { getSupabaseAdmin, isValidUploadPath, MAX_PDF_BYTES, PDF_BUCKET } from '../../../lib/pdfStorage';
 
 export interface ExtractedRoute {
   pol: string;
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
       fileName = typeof body.fileName === 'string' && body.fileName ? body.fileName : 'upload.pdf';
       requestedCarrier = typeof body.carrier === 'string' && body.carrier ? body.carrier : 'AUTO';
 
-      const { data: blob, error: downloadError } = await getStorageAdmin()
+      const { data: blob, error: downloadError } = await getSupabaseAdmin()
         .storage.from(PDF_BUCKET)
         .download(body.storagePath);
       if (downloadError || !blob) {
@@ -294,7 +294,7 @@ Output pure JSON matching this exact structure:
   } finally {
     // ไม่เก็บไฟล์ใบเสนอราคาไว้ใน Storage หลังใช้งาน
     if (storagePathToCleanup) {
-      const { error } = await getStorageAdmin().storage.from(PDF_BUCKET).remove([storagePathToCleanup]);
+      const { error } = await getSupabaseAdmin().storage.from(PDF_BUCKET).remove([storagePathToCleanup]);
       if (error) console.warn('Failed to remove uploaded PDF:', storagePathToCleanup, error.message);
     }
   }

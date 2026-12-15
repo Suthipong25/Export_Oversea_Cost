@@ -9,7 +9,7 @@ export const MAX_PDF_BYTES = 14 * 1024 * 1024;
 let adminClient: SupabaseClient | null = null;
 let bucketReady = false;
 
-export function getStorageAdmin(): SupabaseClient {
+export function getSupabaseAdmin(): SupabaseClient {
   if (adminClient) return adminClient;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -23,7 +23,7 @@ export function getStorageAdmin(): SupabaseClient {
 // สร้าง bucket แบบ private ให้อัตโนมัติถ้ายังไม่มี (จำกัดชนิดไฟล์และขนาดที่ฝั่ง Supabase ด้วย)
 export async function ensurePdfBucket(): Promise<void> {
   if (bucketReady) return;
-  const supabase = getStorageAdmin();
+  const supabase = getSupabaseAdmin();
   const { data } = await supabase.storage.getBucket(PDF_BUCKET);
   if (!data) {
     const { error } = await supabase.storage.createBucket(PDF_BUCKET, {

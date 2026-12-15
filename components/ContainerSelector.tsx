@@ -26,7 +26,7 @@ const CONTAINERS = [
   },
 ];
 
-export const ContainerSelector: React.FC<ContainerSelectorProps> = ({
+export const ContainerSelector: React.FC<ContainerSelectorProps> = React.memo(({
   activeType,
   quantity,
   onSelect,
@@ -108,4 +108,5 @@ export const ContainerSelector: React.FC<ContainerSelectorProps> = ({
       })}
     </div>
   );
-};
+});
+ContainerSelector.displayName = 'ContainerSelector';

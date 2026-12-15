@@ -1,6 +1,12 @@
 import { FreightRate, CarrierKnowledge } from '../types';
 import { getRouteValidity, getLkbAddonValues } from './carrierValidity';
-import { formatLocalChargesSummary, DEFAULT_EXCHANGE_RATE } from './costCalculator';
+import { formatLocalChargesSummary } from './costCalculator';
+
+export const ORIGIN_LABELS: Record<string, string> = {
+  LCH: 'Laem Chabang',
+  BKK: 'Bangkok',
+  LKB: 'Lat Krabang',
+};
 
 export const TARIFF_TABLE_HEADERS = [
   'POL',
@@ -19,11 +25,55 @@ export const TARIFF_TABLE_HEADERS = [
   'REMARKS',
 ];
 
+export interface FormattedTariffRow {
+  pol: string;
+  pod: string;
+  country: string;
+  carrier: string;
+  rate20: number;
+  rate40: number;
+  lkbText: string;
+  isDirect: boolean;
+  routingLabel: string;
+  tt: string;
+  freeTime: string;
+  validity: string;
+  localChargesSummary: string;
+  remarks: string;
+}
+
+export function formatTariffRow(
+  rate: FreightRate,
+  origin: string,
+  knowledgeBase: Record<string, CarrierKnowledge>
+): FormattedTariffRow {
+  const originLabel = ORIGIN_LABELS[origin] || 'Lat Krabang';
+  const lkb = getLkbAddonValues(rate.carrier, rate.notes);
+  const kb = knowledgeBase[rate.carrier] || {};
+  const isDirect = rate.routing === 'DIRECT';
+
+  return {
+    pol: rate.pol || originLabel,
+    pod: rate.pod,
+    country: rate.region || 'International',
+    carrier: rate.carrier,
+    rate20: rate.rate20,
+    rate40: rate.rate40hq || rate.rate40,
+    lkbText: `+$${lkb.add20} / +$${lkb.add40}`,
+    isDirect,
+    routingLabel: isDirect ? 'DIRECT' : 'T/S',
+    tt: rate.tt,
+    freeTime: kb.freeTime || '14 Days Combined',
+    validity: rate.validity || getRouteValidity(),
+    localChargesSummary: formatLocalChargesSummary(rate.localCharges),
+    remarks: rate.notes || '-',
+  };
+}
+
 export interface GenerateTsvParams {
   rates: FreightRate[];
   origin: string;
   knowledgeBase: Record<string, CarrierKnowledge>;
-  exchangeRate?: number;
 }
 
 /**
@@ -34,34 +84,23 @@ export function generateTariffTsv({
   origin,
   knowledgeBase,
 }: GenerateTsvParams): string {
-  const originLabel =
-    origin === 'LCH'
-      ? 'Laem Chabang'
-      : origin === 'BKK'
-      ? 'Bangkok'
-      : 'Lat Krabang';
-
   const rows = rates.map((r) => {
-    const lkb = getLkbAddonValues(r.carrier, r.notes);
-    const validity = r.validity || getRouteValidity(r.carrier, r.region);
-    const kb = knowledgeBase[r.carrier] || {};
-    const lcSummary = formatLocalChargesSummary(r.localCharges);
-
+    const row = formatTariffRow(r, origin, knowledgeBase);
     return [
-      r.pol || originLabel,
-      r.pod,
-      r.region || 'International',
-      r.carrier,
+      row.pol,
+      row.pod,
+      row.country,
+      row.carrier,
       'USD',
-      `$${r.rate20}`,
-      `$${r.rate40}`,
-      `+$${lkb.add20} / +$${lkb.add40}`,
-      r.routing === 'DIRECT' ? 'DIRECT' : 'T/S',
-      r.tt,
-      kb.freeTime || '14 Days Combined',
-      validity,
-      lcSummary,
-      r.notes || '-',
+      `$${row.rate20}`,
+      `$${row.rate40}`,
+      row.lkbText,
+      row.routingLabel,
+      row.tt,
+      row.freeTime,
+      row.validity,
+      row.localChargesSummary,
+      row.remarks,
     ].join('\t');
   });
 

@@ -7,6 +7,7 @@ export interface LocalCharges {
 }
 
 export interface FreightRate {
+  id?: string;
   carrier: string;
   region: string;
   pol: string;
@@ -58,12 +59,4 @@ export interface CalculatedRate extends FreightRate {
   grandTotalUsd: number;
   days: number;
   costBreakdown: CostBreakdown;
-}
-
-export interface DatabasePayload {
-  totalRecords: number;
-  totalPorts: number;
-  ports: string[];
-  rates: FreightRate[];
-  carrierKnowledgeBase: Record<string, CarrierKnowledge>;
 }

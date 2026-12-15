@@ -3,49 +3,41 @@
 import React, { useState } from 'react';
 import Image from 'next/image';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { FreightRate, CarrierKnowledge } from '../types';
+import { CalculatedRate, CarrierKnowledge } from '../types';
 import { getRouteValidity, getLkbAddonValues } from '../lib/carrierValidity';
-import { calculateFreightCost, DEFAULT_EXCHANGE_RATE } from '../lib/costCalculator';
+import { DEFAULT_LOCAL_CHARGES } from '../lib/costCalculator';
 import { getCarrierLogoPath } from '../lib/carrierLogos';
 
+const EMPTY_KNOWLEDGE: CarrierKnowledge = {};
+
 interface RateCardProps {
-  rate: FreightRate;
+  rate: CalculatedRate;
   knowledge?: CarrierKnowledge;
   containerType: string;
   quantity: number;
   origin: string;
   isBestPrice: boolean;
   isFastest: boolean;
-  exchangeRate?: number;
   onSelectContainer?: (type: string) => void;
 }
 
-export const RateCard: React.FC<RateCardProps> = ({
+export const RateCard: React.FC<RateCardProps> = React.memo(({
   rate,
-  knowledge = {},
+  knowledge = EMPTY_KNOWLEDGE,
   containerType,
   quantity,
   origin,
   isBestPrice,
   isFastest,
-  exchangeRate = DEFAULT_EXCHANGE_RATE,
   onSelectContainer,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const actualValidity = rate.validity || getRouteValidity(rate.carrier, rate.region);
+  const actualValidity = rate.validity || getRouteValidity();
   const lkbAddon = getLkbAddonValues(rate.carrier, rate.notes);
   const is20 = containerType === '20';
   const isLKB = origin === 'LKB';
-  const lc = rate.localCharges || { thc20: 2800, thc40: 4300, bl: 1500, seal: 300, telex: 1500 };
-
-  // คำนวณแจกแจงต้นทุนผ่าน Single Source of Truth
-  const cost = calculateFreightCost({
-    rate,
-    containerType,
-    quantity,
-    origin,
-    exchangeRate,
-  });
+  const lc = rate.localCharges || DEFAULT_LOCAL_CHARGES;
+  const cost = rate.costBreakdown;
 
   const logoPath = getCarrierLogoPath(rate.carrier);
 
@@ -374,7 +366,7 @@ export const RateCard: React.FC<RateCardProps> = ({
                   is20 ? 'text-blue-700 font-bold underline' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                20&apos;GP: ${rate.rate20}
+                20&apos;GP: ${rate.rate20.toLocaleString()}
               </button>
               <span>•</span>
               <button
@@ -384,7 +376,7 @@ export const RateCard: React.FC<RateCardProps> = ({
                   !is20 ? 'text-blue-700 font-bold underline' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                40&apos;HQ: ${rate.rate40}
+                40&apos;HQ: ${(rate.rate40hq || rate.rate40).toLocaleString()}
               </button>
             </div>
           </div>
@@ -393,4 +385,5 @@ export const RateCard: React.FC<RateCardProps> = ({
       </div>
     </div>
   );
-};
+});
+RateCard.displayName = 'RateCard';

@@ -2,8 +2,10 @@
 
 import React from 'react';
 import { Search, RotateCcw } from 'lucide-react';
-import { useRateCycle } from '../lib/rateCycle';
+import { getRateCycle } from '../lib/rateCycle';
 import { getRouteValidity } from '../lib/carrierValidity';
+
+const MAX_DROPDOWN_PORTS = 50;
 
 interface SearchSectionProps {
   origin: string;
@@ -15,10 +17,6 @@ interface SearchSectionProps {
   carriersList: string[];
   eqType: 'Dry' | 'Reefer' | 'Special';
   setEqType: (val: 'Dry' | 'Reefer' | 'Special') => void;
-  isSoc: boolean;
-  setIsSoc: (val: boolean) => void;
-  isDg: boolean;
-  setIsDg: (val: boolean) => void;
   onSearch: () => void;
   onReset: () => void;
   allPorts: string[];
@@ -37,7 +35,7 @@ const POPULAR_PORTS = [
   { name: 'Jebel Ali', flag: '🇦🇪' },
 ];
 
-export const SearchSection: React.FC<SearchSectionProps> = ({
+export const SearchSection: React.FC<SearchSectionProps> = React.memo(({
   origin,
   setOrigin,
   destination,
@@ -47,17 +45,14 @@ export const SearchSection: React.FC<SearchSectionProps> = ({
   carriersList,
   eqType,
   setEqType,
-  isSoc,
-  setIsSoc,
-  isDg,
-  setIsDg,
   onSearch,
   onReset,
   allPorts
 }) => {
-  const { monthYear } = useRateCycle();
+  const { monthYear } = getRateCycle();
   const [showDropdown, setShowDropdown] = React.useState(false);
   const [filteredPorts, setFilteredPorts] = React.useState<string[]>([]);
+  const visiblePorts = filteredPorts.slice(0, MAX_DROPDOWN_PORTS);
 
   // กรองรายชื่อท่าเรือปลายทาง (603 พอร์ต) แบบ Real-time ตามคำที่พิมพ์
   // หากช่องว่างเปล่าจะแสดงรายชื่อท่าเรือทั้งหมดเรียง A-Z ให้เลื่อนเลือกได้ทันที
@@ -97,7 +92,7 @@ export const SearchSection: React.FC<SearchSectionProps> = ({
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
             {selectedCarrier && selectedCarrier !== 'ALL'
-              ? `รอบราคา ${selectedCarrier}: ${getRouteValidity(selectedCarrier)}`
+              ? `รอบราคา ${selectedCarrier}: ${getRouteValidity()}`
               : `รอบราคา: อ้างอิงตามไฟล์ประกาศสายเรือ (${monthYear} • 14 - 30 วัน)`
             }
           </span>
@@ -164,9 +159,9 @@ export const SearchSection: React.FC<SearchSectionProps> = ({
                     <span className="text-[10px] font-normal text-slate-400">เลื่อนดู (A-Z) หรือพิมพ์ค้นหา</span>
                   </div>
                   <div className="max-h-72 overflow-y-auto p-1.5 divide-y divide-slate-100">
-                    {filteredPorts.map((p, idx) => (
+                    {visiblePorts.map((p) => (
                       <div
-                        key={idx}
+                        key={p}
                         onMouseDown={() => selectPort(p)}
                         className="px-3.5 py-2.5 hover:bg-slate-100 hover:text-slate-900 cursor-pointer rounded-lg font-semibold flex items-center justify-between transition-colors"
                       >
@@ -174,6 +169,11 @@ export const SearchSection: React.FC<SearchSectionProps> = ({
                         <span className="text-[10px] text-slate-400">เลือกท่าเรือนี้</span>
                       </div>
                     ))}
+                    {filteredPorts.length > MAX_DROPDOWN_PORTS && (
+                      <div className="px-3.5 py-2 text-center text-[11px] text-slate-500 bg-slate-50 rounded-b-lg">
+                        แสดง {MAX_DROPDOWN_PORTS} จาก {filteredPorts.length} พอร์ต — พิมพ์ชื่อเพิ่มเพื่อกรองให้แคบลง
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -242,9 +242,9 @@ export const SearchSection: React.FC<SearchSectionProps> = ({
 
       </div>
 
-      {/* Equipment Type & Toggles */}
+      {/* Equipment Type */}
       <div className="pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           
           {/* Equipment Type Pills */}
           <div>
@@ -255,7 +255,7 @@ export const SearchSection: React.FC<SearchSectionProps> = ({
                   key={t}
                   type="button"
                   onClick={() => setEqType(t)}
-                  className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                  className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                     eqType === t ? 'bg-white text-blue-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -265,31 +265,10 @@ export const SearchSection: React.FC<SearchSectionProps> = ({
             </div>
           </div>
 
-          {/* Toggles */}
-          <div className="flex items-center gap-5 text-xs font-semibold text-slate-600">
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={isSoc}
-                onChange={(e) => setIsSoc(e.target.checked)}
-                className="w-4 h-4 rounded text-blue-600 focus:ring-0 cursor-pointer"
-              />
-              <span>ตู้ของลูกค้าเอง (SOC)</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={isDg}
-                onChange={(e) => setIsDg(e.target.checked)}
-                className="w-4 h-4 rounded text-red-600 focus:ring-0 cursor-pointer"
-              />
-              <span className="text-red-700">สินค้าอันตราย (Hazardous DG)</span>
-            </label>
-          </div>
-
         </div>
       </div>
 
     </section>
   );
-};
+});
+SearchSection.displayName = 'SearchSection';

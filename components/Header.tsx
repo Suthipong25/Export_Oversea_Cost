@@ -8,14 +8,14 @@ interface HeaderProps {
   onOpenRemarks: () => void;
   onOpenPdfUploader: () => void;
   isCloudLive?: boolean;
-  ratesCount?: number;
+  isLoadingRates?: boolean;
 }
 
-export const Header: React.FC<HeaderProps> = ({
+export const Header: React.FC<HeaderProps> = React.memo(({
   onOpenRemarks,
   onOpenPdfUploader,
   isCloudLive = false,
-  ratesCount = 0
+  isLoadingRates = false,
 }) => {
   return (
     <header className="bg-[#0A192F] text-white border-b border-blue-900/60 shadow-lg sticky top-0 z-40">
@@ -40,6 +40,17 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Action Buttons */}
         <div className="flex items-center gap-2 sm:gap-3 text-xs">
+          {isLoadingRates ? (
+            <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700 text-[11px] font-medium text-slate-300">
+              <span className="w-2 h-2 rounded-full bg-amber-400 motion-safe:animate-pulse" />
+              กำลังซิงค์ข้อมูล...
+            </span>
+          ) : isCloudLive ? (
+            <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/60 border border-emerald-700/60 text-[11px] font-medium text-emerald-300">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              Cloud Live
+            </span>
+          ) : null}
           
           {/* Remarks & Conditions Library Button */}
           <button
@@ -63,4 +74,5 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
     </header>
   );
-};
+});
+Header.displayName = 'Header';

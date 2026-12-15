@@ -2,28 +2,33 @@
 
 import React from 'react';
 import { FreightRate, CarrierKnowledge } from '../types';
-import { getRouteValidity, getLkbAddonValues } from '../lib/carrierValidity';
-import { formatLocalChargesSummary, DEFAULT_EXCHANGE_RATE } from '../lib/costCalculator';
+import { TARIFF_TABLE_HEADERS, formatTariffRow } from '../lib/exportTable';
 
 interface TariffTableProps {
   rates: FreightRate[];
+  totalCount?: number;
   origin: string;
   knowledgeBase: Record<string, CarrierKnowledge>;
-  exchangeRate?: number;
 }
 
-export const TariffTable: React.FC<TariffTableProps> = ({
+const HEADER_CLASSES: Record<string, string> = {
+  CURRENCY: 'py-3 px-3 text-center',
+  "RATE 20'GP": 'py-3 px-3 text-right',
+  "RATE 40'HQ": 'py-3 px-3 text-right',
+  "LKB ADD ON PER 20'/40'": 'py-3 px-3 text-center',
+  'T/S': 'py-3 px-3 text-center',
+  'T/T': 'py-3 px-3 text-center',
+  'LOCAL CHARGE (THB)': 'py-3 px-3 text-emerald-300',
+  REMARKS: 'py-3 px-4 min-w-[200px]',
+};
+
+export const TariffTable: React.FC<TariffTableProps> = React.memo(({
   rates,
+  totalCount,
   origin,
   knowledgeBase,
-  exchangeRate = DEFAULT_EXCHANGE_RATE,
 }) => {
-  const originLabel =
-    origin === 'LCH'
-      ? 'Laem Chabang'
-      : origin === 'BKK'
-      ? 'Bangkok'
-      : 'Lat Krabang';
+  const count = totalCount ?? rates.length;
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
@@ -37,8 +42,8 @@ export const TariffTable: React.FC<TariffTableProps> = ({
             เรียงข้อมูลตามมาตรฐาน Tariff Sheet (กดปุ่ม &ldquo;คัดลอกลง Excel&rdquo; ด้านบนเพื่อคัดลอกข้อมูลได้ทันที)
           </p>
         </div>
-        <span className="text-xs font-semibold px-2 py-0.5 bg-blue-50 text-blue-800 border border-blue-200 rounded self-start sm:self-auto">
-          {rates.length} รายการ
+        <span className="text-xs font-semibold px-2 py-0.5 bg-blue-50 text-blue-800 border border-blue-200 rounded self-start sm:self-auto tabular-nums">
+          {count} รายการ
         </span>
       </div>
 
@@ -47,42 +52,31 @@ export const TariffTable: React.FC<TariffTableProps> = ({
         <table className="w-full text-xs text-left border-collapse">
           <thead>
             <tr className="bg-slate-900 text-white font-bold uppercase tracking-wider text-[11px] whitespace-nowrap">
-              <th className="py-3 px-3">POL</th>
-              <th className="py-3 px-3">POD</th>
-              <th className="py-3 px-3">COUNTRY</th>
-              <th className="py-3 px-3">CARRIER</th>
-              <th className="py-3 px-3 text-center">CURRENCY</th>
-              <th className="py-3 px-3 text-right">RATE 20&apos;GP</th>
-              <th className="py-3 px-3 text-right">RATE 40&apos;HQ</th>
-              <th className="py-3 px-3 text-center">LKB ADD ON PER 20&apos;/40&apos;</th>
-              <th className="py-3 px-3 text-center">T/S</th>
-              <th className="py-3 px-3 text-center">T/T</th>
-              <th className="py-3 px-3">F/T</th>
-              <th className="py-3 px-3">Valid date</th>
-              <th className="py-3 px-3 text-emerald-300">LOCAL CHARGE (THB)</th>
-              <th className="py-3 px-4 min-w-[200px]">REMARKS</th>
+              {TARIFF_TABLE_HEADERS.map((header) => (
+                <th key={header} className={HEADER_CLASSES[header] || 'py-3 px-3'}>
+                  {header}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 font-medium text-slate-800">
             {rates.map((r, i) => {
-              const lkb = getLkbAddonValues(r.carrier, r.notes);
-              const validity = r.validity || getRouteValidity(r.carrier, r.region);
-              const kb = knowledgeBase[r.carrier] || {};
-              const lcSummary = formatLocalChargesSummary(r.localCharges);
+              const row = formatTariffRow(r, origin, knowledgeBase);
+              const rowKey = r.id || `${r.carrier}-${r.pol}-${r.pod}-${r.routingDetail}-${i}`;
 
               return (
-                <tr key={`${r.carrier}-${r.pod}-${i}`} className="hover:bg-blue-50/50 transition-colors">
+                <tr key={rowKey} className="hover:bg-blue-50/50 transition-colors">
                   <td className="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">
-                    {r.pol || originLabel}
+                    {row.pol}
                   </td>
                   <td className="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">
-                    {r.pod}
+                    {row.pod}
                   </td>
                   <td className="py-2.5 px-3 whitespace-nowrap">
-                    {r.region || 'International'}
+                    {row.country}
                   </td>
                   <td className="py-2.5 px-3 font-bold text-blue-900 whitespace-nowrap">
-                    {r.carrier}
+                    {row.carrier}
                   </td>
                   <td className="py-2.5 px-3 text-center">
                     <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
@@ -90,39 +84,39 @@ export const TariffTable: React.FC<TariffTableProps> = ({
                     </span>
                   </td>
                   <td className="py-2.5 px-3 text-right font-bold tabular-nums text-slate-900 whitespace-nowrap">
-                    ${r.rate20.toLocaleString()}
+                    ${row.rate20.toLocaleString()}
                   </td>
                   <td className="py-2.5 px-3 text-right font-bold tabular-nums text-slate-900 whitespace-nowrap">
-                    ${r.rate40.toLocaleString()}
+                    ${row.rate40.toLocaleString()}
                   </td>
                   <td className="py-2.5 px-3 text-center text-amber-900 font-semibold whitespace-nowrap text-[11px]">
-                    +${lkb.add20} / +${lkb.add40}
+                    {row.lkbText}
                   </td>
                   <td className="py-2.5 px-3 text-center whitespace-nowrap">
                     <span
                       className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${
-                        r.routing === 'DIRECT'
+                        row.isDirect
                           ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                           : 'bg-amber-50 text-amber-800 border border-amber-200'
                       }`}
                     >
-                      {r.routing === 'DIRECT' ? 'DIRECT' : 'T/S'}
+                      {row.routingLabel}
                     </span>
                   </td>
                   <td className="py-2.5 px-3 text-center font-semibold text-slate-800 whitespace-nowrap">
-                    {r.tt}
+                    {row.tt}
                   </td>
                   <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">
-                    {kb.freeTime || '14 Days Combined'}
+                    {row.freeTime}
                   </td>
                   <td className="py-2.5 px-3 whitespace-nowrap text-slate-700 font-semibold">
-                    {validity}
+                    {row.validity}
                   </td>
                   <td className="py-2.5 px-3 whitespace-nowrap text-[11px] text-slate-700">
-                    {lcSummary}
+                    {row.localChargesSummary}
                   </td>
                   <td className="py-2.5 px-4 text-slate-600 text-[11px]">
-                    {r.notes || '-'}
+                    {row.remarks}
                   </td>
                 </tr>
               );
@@ -132,4 +126,5 @@ export const TariffTable: React.FC<TariffTableProps> = ({
       </div>
     </div>
   );
-};
+});
+TariffTable.displayName = 'TariffTable';

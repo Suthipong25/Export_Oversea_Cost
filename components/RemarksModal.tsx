@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { X, Clock, Scale, FileText, Package } from 'lucide-react';
 import { CarrierKnowledge } from '../types';
-import { useRateCycle } from '../lib/rateCycle';
+import { getRateCycle } from '../lib/rateCycle';
 import { getRouteValidity } from '../lib/carrierValidity';
 
 interface RemarksModalProps {
@@ -18,7 +18,7 @@ export const RemarksModal: React.FC<RemarksModalProps> = ({
   knowledgeBase
 }) => {
   const carriers = Object.keys(knowledgeBase);
-  const { monthYear } = useRateCycle();
+  const { period, monthYear } = getRateCycle();
   const [activeCarrier, setActiveCarrier] = useState<string>(carriers[0] || 'TSL');
 
   if (!isOpen) return null;
@@ -36,6 +36,8 @@ export const RemarksModal: React.FC<RemarksModalProps> = ({
             <h3 className="text-lg font-extrabold tracking-tight">คู่มือข้อกำหนด & Remarks ของ 18 สายเรือ ({monthYear})</h3>
           </div>
           <button
+            type="button"
+            aria-label="ปิดหน้าต่าง"
             onClick={onClose}
             className="text-slate-400 hover:text-white text-xl font-bold p-1 cursor-pointer"
           >
@@ -72,7 +74,7 @@ export const RemarksModal: React.FC<RemarksModalProps> = ({
                 <p className="text-xs text-slate-500 mt-0.5">ข้อกำหนดอย่างเป็นทางการ (Official Remarks & Guidelines)</p>
               </div>
               <span className="text-xs font-bold text-blue-900 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md self-start sm:self-auto">
-                รอบราคา: {getRouteValidity(activeCarrier)}
+                รอบราคา: {getRouteValidity()}
               </span>
             </div>
 
@@ -125,7 +127,7 @@ export const RemarksModal: React.FC<RemarksModalProps> = ({
 
         {/* Modal Footer */}
         <div className="bg-slate-50 px-6 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <span>ข้อมูลถูกต้องตามรอบตั๋วเรือ 1 - 30 พฤศจิกายน 2026</span>
+          <span>ข้อมูลอ้างอิงตามรอบตั๋วเรือ {period}</span>
           <button
             onClick={onClose}
             className="px-4 py-2 bg-[#0A192F] hover:bg-slate-800 text-white font-bold rounded-lg transition-colors cursor-pointer"
