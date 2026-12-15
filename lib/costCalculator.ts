@@ -1,7 +1,6 @@
-import { FreightRate, LocalCharges, CostBreakdown } from '../types';
+import { FreightRate, LocalCharges, CostBreakdown, CalculatedRate } from '../types';
 import { getLkbAddonValues } from './carrierValidity';
-
-export const DEFAULT_EXCHANGE_RATE = 33.86;
+import { isPolMatch, isPodMatch } from './routeMatcher';
 
 export const DEFAULT_LOCAL_CHARGES: LocalCharges = {
   thc20: 2800,
@@ -10,6 +9,17 @@ export const DEFAULT_LOCAL_CHARGES: LocalCharges = {
   seal: 300,
   telex: 1500,
 };
+
+/**
+ * ตรวจสอบว่าเส้นทางเป็นประเภทตู้เย็น (Reefer) หรือไม่ (จุดตรวจเดียวทั้งระบบ)
+ */
+export function isReeferRate(pod?: string, routingDetail?: string, region?: string): boolean {
+  return (
+    (pod || '').toLowerCase().includes('reefer') ||
+    (routingDetail || '').toLowerCase().includes('reefer') ||
+    (region || '').toLowerCase().includes('reefer')
+  );
+}
 
 /**
  * ดึงค่า Local Charges มาตรฐานเริ่มต้นตามสายเรือและประเภทตู้
@@ -64,7 +74,6 @@ export interface CalculateCostParams {
   containerType: string;
   quantity: number;
   origin: string;
-  exchangeRate?: number;
 }
 
 /**
@@ -76,9 +85,7 @@ export function calculateFreightCost({
   containerType,
   quantity,
   origin,
-  exchangeRate = DEFAULT_EXCHANGE_RATE,
 }: CalculateCostParams): CostBreakdown {
-  const fxRate = exchangeRate > 0 ? exchangeRate : DEFAULT_EXCHANGE_RATE;
   const is20 = containerType === '20';
 
   // 1. Ocean Freight & LKB Rail Add-on
@@ -100,14 +107,6 @@ export function calculateFreightCost({
 
   const totalLocalThb = thcThb + blThb + sealThb + telexThb;
 
-  // ค่าเทียบเคียง USD สำหรับการคำนวณสถิติ
-  const thcUsd = Math.round(thcThb / fxRate);
-  const sealUsd = Math.round(sealThb / fxRate);
-  const blUsd = Math.round(blThb / fxRate);
-  const telexUsd = telexThb > 0 ? Math.round(telexThb / fxRate) : 0;
-  const itemizedLocalUsd = thcUsd + blUsd + sealUsd + telexUsd;
-  const grandTotalUsd = finalOfUsd + itemizedLocalUsd;
-
   return {
     baseOf,
     lkbFee,
@@ -117,12 +116,6 @@ export function calculateFreightCost({
     sealThb,
     telexThb,
     totalLocalThb,
-    thcUsd,
-    blUsd,
-    sealUsd,
-    telexUsd,
-    itemizedLocalUsd,
-    grandTotalUsd,
   };
 }
 
@@ -143,4 +136,81 @@ export function parseTransitDays(tt: string): number {
   if (!tt) return 99;
   const match = tt.match(/\d+/);
   return match ? parseInt(match[0], 10) : 99;
+}
+
+export interface FilterRatesParams {
+  rates: FreightRate[];
+  origin: string;
+  destination: string;
+  selectedCarrier: string;
+  eqType: 'Dry' | 'Reefer' | 'Special';
+  containerType: string;
+  quantity: number;
+  directOnly: boolean;
+  sortOption: 'price' | 'transit';
+}
+
+/**
+ * กรอง จัดเรียง และคำนวณต้นทุนเรทค่าระวางตามเงื่อนไขการค้นหา (Pure Function)
+ */
+export function filterAndCalculateRates({
+  rates,
+  origin,
+  destination,
+  selectedCarrier,
+  eqType,
+  containerType,
+  quantity,
+  directOnly,
+  sortOption,
+}: FilterRatesParams): CalculatedRate[] {
+  const dest = destination.trim();
+  if (!dest && selectedCarrier === 'ALL') return [];
+
+  const is20 = containerType === '20';
+  const isLKB = origin === 'LKB';
+
+  const rawMatched = rates.filter((r) => {
+    const podMatch = dest ? isPodMatch(r.pod, dest) : true;
+    const polMatch = isPolMatch(r.pol, origin);
+    const directMatch = directOnly ? r.routing.toUpperCase() === 'DIRECT' : true;
+    const carrierMatch = selectedCarrier === 'ALL' || r.carrier === selectedCarrier;
+    const eqMatch = eqType === 'Reefer' ? isReeferRate(r.pod, r.routingDetail, r.region) : true;
+    const hasRate = is20 ? r.rate20 > 0 : (r.rate40hq && r.rate40hq > 0) || r.rate40 > 0;
+    return podMatch && polMatch && directMatch && carrierMatch && eqMatch && hasRate;
+  });
+
+  const matched = isLKB
+    ? rawMatched.filter((r) => {
+        if (isExplicitLkbRoute(r.pol)) return true;
+        const hasSibling = rawMatched.some(
+          (other) =>
+            other !== r &&
+            other.carrier === r.carrier &&
+            other.pod === r.pod &&
+            other.routingDetail === r.routingDetail &&
+            isExplicitLkbRoute(other.pol)
+        );
+        return !hasSibling;
+      })
+    : rawMatched;
+
+  const calculated: CalculatedRate[] = matched.map((item) => {
+    const costBreakdown = calculateFreightCost({
+      rate: item,
+      containerType,
+      quantity,
+      origin,
+    });
+
+    return {
+      ...item,
+      ofUsd: costBreakdown.finalOfUsd,
+      days: parseTransitDays(item.tt),
+      costBreakdown,
+    };
+  });
+
+  calculated.sort((a, b) => (sortOption === 'price' ? a.ofUsd - b.ofUsd : a.days - b.days));
+  return calculated;
 }

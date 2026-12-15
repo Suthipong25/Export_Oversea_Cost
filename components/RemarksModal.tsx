@@ -4,24 +4,19 @@ import React, { useState } from 'react';
 import { X, Clock, Scale, FileText, Package } from 'lucide-react';
 import { CarrierKnowledge } from '../types';
 import { getRateCycle } from '../lib/rateCycle';
-import { getRouteValidity } from '../lib/carrierValidity';
 
 interface RemarksModalProps {
-  isOpen: boolean;
   onClose: () => void;
   knowledgeBase: Record<string, CarrierKnowledge>;
 }
 
 export const RemarksModal: React.FC<RemarksModalProps> = ({
-  isOpen,
   onClose,
   knowledgeBase
 }) => {
   const carriers = Object.keys(knowledgeBase);
   const { period, monthYear } = getRateCycle();
   const [activeCarrier, setActiveCarrier] = useState<string>(carriers[0] || 'TSL');
-
-  if (!isOpen) return null;
 
   const currentKb = knowledgeBase[activeCarrier] || {};
 
@@ -74,7 +69,7 @@ export const RemarksModal: React.FC<RemarksModalProps> = ({
                 <p className="text-xs text-slate-500 mt-0.5">ข้อกำหนดอย่างเป็นทางการ (Official Remarks & Guidelines)</p>
               </div>
               <span className="text-xs font-bold text-blue-900 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md self-start sm:self-auto">
-                รอบราคา: {getRouteValidity()}
+                รอบราคา: {period}
               </span>
             </div>
 

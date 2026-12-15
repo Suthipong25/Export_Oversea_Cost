@@ -45,18 +45,10 @@ export interface CostBreakdown {
   sealThb: number;
   telexThb: number;
   totalLocalThb: number;
-  // USD conversions
-  thcUsd: number;
-  blUsd: number;
-  sealUsd: number;
-  telexUsd: number;
-  itemizedLocalUsd: number;
-  grandTotalUsd: number;
 }
 
 export interface CalculatedRate extends FreightRate {
   ofUsd: number;
-  grandTotalUsd: number;
   days: number;
   costBreakdown: CostBreakdown;
 }

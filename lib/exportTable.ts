@@ -1,5 +1,6 @@
 import { FreightRate, CarrierKnowledge } from '../types';
-import { getRouteValidity, getLkbAddonValues } from './carrierValidity';
+import { getLkbAddonValues } from './carrierValidity';
+import { computeRateCyclePeriod } from './rateCycle';
 import { formatLocalChargesSummary } from './costCalculator';
 
 export const ORIGIN_LABELS: Record<string, string> = {
@@ -64,7 +65,7 @@ export function formatTariffRow(
     routingLabel: isDirect ? 'DIRECT' : 'T/S',
     tt: rate.tt,
     freeTime: kb.freeTime || '14 Days Combined',
-    validity: rate.validity || getRouteValidity(),
+    validity: rate.validity || computeRateCyclePeriod(),
     localChargesSummary: formatLocalChargesSummary(rate.localCharges),
     remarks: rate.notes || '-',
   };

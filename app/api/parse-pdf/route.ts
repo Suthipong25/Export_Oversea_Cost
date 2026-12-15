@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin, isValidUploadPath, MAX_PDF_BYTES, PDF_BUCKET } from '../../../lib/pdfStorage';
+import { getCurrentMonthDateRange } from '../../../lib/rateCycle';
 
 export interface ExtractedRoute {
   pol: string;
@@ -65,49 +66,31 @@ export async function POST(req: NextRequest) {
   // path ของไฟล์ใน Supabase Storage ที่ต้องลบทิ้งหลังประมวลผลเสร็จ
   let storagePathToCleanup: string | null = null;
   try {
-    let arrayBuffer: ArrayBuffer;
-    let fileName: string;
-    let requestedCarrier: string;
-
-    const contentType = req.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
-      // แบบใหม่: browser อัปโหลดไฟล์ขึ้น Storage เองแล้วส่งมาแค่ path (ไม่ติดเพดาน body ของ Vercel)
-      const body = (await req.json().catch(() => ({}))) as {
-        storagePath?: unknown;
-        fileName?: unknown;
-        carrier?: unknown;
-      };
-      if (!isValidUploadPath(body.storagePath)) {
-        return NextResponse.json({ error: 'storagePath ไม่ถูกต้อง' }, { status: 400 });
-      }
-      storagePathToCleanup = body.storagePath;
-      fileName = typeof body.fileName === 'string' && body.fileName ? body.fileName : 'upload.pdf';
-      requestedCarrier = typeof body.carrier === 'string' && body.carrier ? body.carrier : 'AUTO';
-
-      const { data: blob, error: downloadError } = await getSupabaseAdmin()
-        .storage.from(PDF_BUCKET)
-        .download(body.storagePath);
-      if (downloadError || !blob) {
-        return NextResponse.json(
-          { error: `ดึงไฟล์จาก Storage ไม่สำเร็จ: ${downloadError?.message || 'ไม่พบไฟล์'}` },
-          { status: 404 }
-        );
-      }
-      if (blob.size > MAX_PDF_BYTES) {
-        return NextResponse.json({ error: 'ไฟล์ใหญ่เกินขนาดที่รองรับ' }, { status: 413 });
-      }
-      arrayBuffer = await blob.arrayBuffer();
-    } else {
-      // แบบเดิม: แนบไฟล์มากับ multipart (ใช้ได้กับไฟล์เล็ก < ~4 MB)
-      const formData = await req.formData();
-      const file = formData.get('file') as File | null;
-      requestedCarrier = (formData.get('carrier') as string) || 'AUTO';
-      if (!file) {
-        return NextResponse.json({ error: 'กรุณาแนบไฟล์ PDF' }, { status: 400 });
-      }
-      fileName = file.name;
-      arrayBuffer = await file.arrayBuffer();
+    const body = (await req.json().catch(() => ({}))) as {
+      storagePath?: unknown;
+      fileName?: unknown;
+      carrier?: unknown;
+    };
+    if (!isValidUploadPath(body.storagePath)) {
+      return NextResponse.json({ error: 'storagePath ไม่ถูกต้อง' }, { status: 400 });
     }
+    storagePathToCleanup = body.storagePath;
+    const fileName = typeof body.fileName === 'string' && body.fileName ? body.fileName : 'upload.pdf';
+    const requestedCarrier = typeof body.carrier === 'string' && body.carrier ? body.carrier : 'AUTO';
+
+    const { data: blob, error: downloadError } = await getSupabaseAdmin()
+      .storage.from(PDF_BUCKET)
+      .download(body.storagePath);
+    if (downloadError || !blob) {
+      return NextResponse.json(
+        { error: `ดึงไฟล์จาก Storage ไม่สำเร็จ: ${downloadError?.message || 'ไม่พบไฟล์'}` },
+        { status: 404 }
+      );
+    }
+    if (blob.size > MAX_PDF_BYTES) {
+      return NextResponse.json({ error: 'ไฟล์ใหญ่เกินขนาดที่รองรับ' }, { status: 413 });
+    }
+    const arrayBuffer = await blob.arrayBuffer();
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
@@ -248,9 +231,7 @@ Output pure JSON matching this exact structure:
       );
     }
 
-    const now = new Date();
-    const defaultValidFrom = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1)).toISOString().split('T')[0];
-    const defaultValidTo = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0)).toISOString().split('T')[0];
+    const { validFrom: defaultValidFrom, validTo: defaultValidTo } = getCurrentMonthDateRange();
 
     const validFrom = isValidIsoDate(resultJson.validFrom) ? (resultJson.validFrom as string) : defaultValidFrom;
     const validTo = isValidIsoDate(resultJson.validTo) ? (resultJson.validTo as string) : defaultValidTo;

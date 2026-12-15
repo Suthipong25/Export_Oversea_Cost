@@ -4,7 +4,8 @@ import React, { useState } from 'react';
 import Image from 'next/image';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { CalculatedRate, CarrierKnowledge } from '../types';
-import { getRouteValidity, getLkbAddonValues } from '../lib/carrierValidity';
+import { getLkbAddonValues } from '../lib/carrierValidity';
+import { computeRateCyclePeriod } from '../lib/rateCycle';
 import { DEFAULT_LOCAL_CHARGES } from '../lib/costCalculator';
 import { getCarrierLogoPath } from '../lib/carrierLogos';
 
@@ -32,7 +33,7 @@ export const RateCard: React.FC<RateCardProps> = React.memo(({
   onSelectContainer,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const actualValidity = rate.validity || getRouteValidity();
+  const actualValidity = rate.validity || computeRateCyclePeriod();
   const lkbAddon = getLkbAddonValues(rate.carrier, rate.notes);
   const is20 = containerType === '20';
   const isLKB = origin === 'LKB';

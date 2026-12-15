@@ -1,7 +1,5 @@
-import { computeRateCyclePeriod } from './rateCycle';
-
 /**
- * ตารางอ้างอิงวันหมดอายุของเรท (Quotation Validity) และค่ารถไฟ ICD ลาดกระบัง (LKB Rail Add-on)
+ * ตารางอ้างอิงค่ารถไฟ ICD ลาดกระบัง (LKB Rail Add-on)
  */
 export interface LkbAddon {
   add20: number;
@@ -23,13 +21,6 @@ const STATIC_LKB_MAP: Record<string, LkbAddon> = {
   NUMSUNG: { add20: 160, add40: 160 },
   ESL: { add20: 115, add40: 150 },
 };
-
-/**
- * คืนค่ารอบราคาปัจจุบันเป็น fallback เมื่อเรทในฐานข้อมูลไม่ได้ระบุ valid_to ไว้
- */
-export function getRouteValidity(): string {
-  return computeRateCyclePeriod();
-}
 
 /**
  * คำนวณค่าบริการบวกเพิ่ม (Add-on) กรณีส่งตู้ขึ้นที่ ICD ลาดกระบัง (LKB) แทนแหลมฉบัง (LCH)

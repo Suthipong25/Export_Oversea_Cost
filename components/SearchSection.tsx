@@ -3,7 +3,6 @@
 import React from 'react';
 import { Search, RotateCcw } from 'lucide-react';
 import { getRateCycle } from '../lib/rateCycle';
-import { getRouteValidity } from '../lib/carrierValidity';
 
 const MAX_DROPDOWN_PORTS = 50;
 
@@ -49,7 +48,7 @@ export const SearchSection: React.FC<SearchSectionProps> = React.memo(({
   onReset,
   allPorts
 }) => {
-  const { monthYear } = getRateCycle();
+  const { period, monthYear } = getRateCycle();
   const [showDropdown, setShowDropdown] = React.useState(false);
   const [filteredPorts, setFilteredPorts] = React.useState<string[]>([]);
   const visiblePorts = filteredPorts.slice(0, MAX_DROPDOWN_PORTS);
@@ -92,7 +91,7 @@ export const SearchSection: React.FC<SearchSectionProps> = React.memo(({
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 border border-slate-200">
             {selectedCarrier && selectedCarrier !== 'ALL'
-              ? `รอบราคา ${selectedCarrier}: ${getRouteValidity()}`
+              ? `รอบราคา ${selectedCarrier}: ${period}`
               : `รอบราคา: อ้างอิงตามไฟล์ประกาศสายเรือ (${monthYear} • 14 - 30 วัน)`
             }
           </span>
@@ -117,6 +116,7 @@ export const SearchSection: React.FC<SearchSectionProps> = React.memo(({
               >
                 <option value="LCH">แหลมฉบัง (Laem Chabang)</option>
                 <option value="BKK">กรุงเทพฯ (Bangkok PAT)</option>
+                <option value="LKB">ลาดกระบัง ICD (Lat Krabang)</option>
               </select>
             </div>
           </div>

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash, timingSafeEqual } from 'crypto';
 import { getSupabaseAdmin } from '../../../lib/pdfStorage';
+import { isReeferRate } from '../../../lib/costCalculator';
+import { getCurrentMonthDateRange } from '../../../lib/rateCycle';
 
 // เทียบ token แบบ constant-time (hash ก่อนเพื่อให้ความยาวเท่ากันเสมอ)
 function tokenMatches(input: string, secret: string): boolean {
@@ -166,9 +168,7 @@ export async function POST(req: NextRequest) {
     }
 
     // ขั้นที่ 5: คำนวณวันที่มีผล
-    const now = new Date();
-    const defaultValidFrom = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1)).toISOString().split('T')[0];
-    const defaultValidTo = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0)).toISOString().split('T')[0];
+    const { validFrom: defaultValidFrom, validTo: defaultValidTo } = getCurrentMonthDateRange();
 
     const effectiveValidFrom = validFrom || typedRoutes[0]?.validFrom || defaultValidFrom;
     const effectiveValidTo = validTo || typedRoutes[0]?.validTo || defaultValidTo;
@@ -179,9 +179,7 @@ export async function POST(req: NextRequest) {
       const rate40gp = Number(r.rate40) || 0;
       const rate40hq = Number(r.rate40hq || r.rate40) || 0;
       const podStr = (r.pod || '').trim();
-      const isReefer =
-        podStr.toLowerCase().includes('reefer') ||
-        String(r.routingDetail || '').toLowerCase().includes('reefer');
+      const isReefer = isReeferRate(podStr, r.routingDetail, r.region);
       const vf = r.validFrom || effectiveValidFrom;
 
       return {

@@ -3,7 +3,8 @@
 import React, { useState } from 'react';
 import { X, Upload, CheckCircle2, AlertCircle, FileText, Clock, Scale, ShieldCheck, ListPlus } from 'lucide-react';
 import { FreightRate, CarrierKnowledge } from '../types';
-import { getDefaultLocalCharges } from '../lib/costCalculator';
+import { getDefaultLocalCharges, isReeferRate } from '../lib/costCalculator';
+import { getCurrentMonthDateRange } from '../lib/rateCycle';
 
 interface ApiRouteItem {
   pod?: string;
@@ -20,7 +21,6 @@ interface ApiRouteItem {
 }
 
 interface PdfUploaderModalProps {
-  isOpen: boolean;
   onClose: () => void;
   onApplyData: (
     carrier: string,
@@ -33,7 +33,6 @@ interface PdfUploaderModalProps {
 }
 
 export const PdfUploaderModal: React.FC<PdfUploaderModalProps> = ({
-  isOpen,
   onClose,
   onApplyData,
   carriers
@@ -58,8 +57,6 @@ export const PdfUploaderModal: React.FC<PdfUploaderModalProps> = ({
   const [specialRulesText, setSpecialRulesText] = useState('');
   const [generalNotes, setGeneralNotes] = useState('');
   const [sourceStatus, setSourceStatus] = useState<string>('');
-
-  if (!isOpen) return null;
 
   /**
    * อัปเดตค่าในแต่ละแถวของตารางพรีวิวเส้นทาง (Inline Route Editor)
@@ -181,8 +178,9 @@ export const PdfUploaderModal: React.FC<PdfUploaderModalProps> = ({
       setDetectedCarrier(carrier);
 
       // ตั้งค่าวันที่มีผลเริ่มต้นจากที่ AI อ่านได้ (ถ้าไม่มีให้ใช้วันที่ 1 ถึงวันสุดท้ายของเดือนปัจจุบัน)
-      const vf = data.validFrom || new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth(), 1)).toISOString().split('T')[0];
-      const vt = data.validTo || new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth() + 1, 0)).toISOString().split('T')[0];
+      const defaultRange = getCurrentMonthDateRange();
+      const vf = data.validFrom || defaultRange.validFrom;
+      const vt = data.validTo || defaultRange.validTo;
       setValidFrom(vf);
       setValidTo(vt);
 
@@ -190,7 +188,7 @@ export const PdfUploaderModal: React.FC<PdfUploaderModalProps> = ({
       const rawRouteList = (data.routes as ApiRouteItem[]) || [];
       const mappedRoutes: FreightRate[] = rawRouteList.map((r) => {
         const podName = String(r.pod || 'Unknown Port').trim();
-        const isReefer = podName.toLowerCase().includes('reefer') || String(r.routingDetail || '').toLowerCase().includes('reefer');
+        const isReefer = isReeferRate(podName, r.routingDetail, r.region);
 
         return {
           carrier,
